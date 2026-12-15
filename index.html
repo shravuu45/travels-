@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Safar Travel and Tourism Management</title>
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+    <nav>
+        <b>🧭 Safar</b>
+        <button data-p="home">Home</button><button data-p="places">Destinations</button><button data-p="map">Map</button><button data-p="food">Food shop</button><button data-p="plan">Plan trip</button><button data-p="help">Help</button><button data-p="trips">My bookings</button>
+        <button data-p="login">Login</button>
+    </nav>
+
+    <section class="page" id="home">
+        <div class="hero">
+            <h1>Walk into blue water</h1>
+            <p>Pick a destination, find it on the map, book your seats and order food for the journey.</p>
+            <button onclick="go('places')">Explore destinations</button> <button onclick="showMap('Koh Nang Yuan');go('map')">See Koh Nang Yuan</button>
+        </div>
+        <div class="card body" style="margin-top:24px">
+            <h2>Featured: Koh Nang Yuan, Thailand</h2>
+            <p>Three small islands joined by a sandbar, a short boat ride from Koh Tao.</p>
+            <p>Island entry: about 250 THB adult, 120 THB child (cash). Plan your visit between 10:00 and 15:00. No plastic bottles or drones.</p>
+            <p>Indian tourists: visa-free up to 30 days; fill the Thailand Digital Arrival Card before you fly.</p>
+        </div>
+        <div class="grid">
+            <div class="card body">
+                <h3>🏨 Tour packages</h3>
+                <p>Stay, transport and sightseeing in one price.</p>
+            </div>
+            <div class="card body">
+                <h3>🗺️ Live maps</h3>
+                <p>See each place before you go.</p>
+            </div>
+            <div class="card body">
+                <h3>🍛 Food shop</h3>
+                <p>Order snacks and meals for your trip.</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="page" id="places">
+        <h2>Destinations</h2>
+        <input id="search" placeholder="Search a place, for example Goa" oninput="drawPlaces()">
+        <div class="grid" id="placeList"></div>
+    </section>
+
+    <section class="page" id="map">
+        <h2>Explore on the map</h2>
+        <div class="chips" id="chips"></div>
+        <iframe id="frame" title="Destination map" loading="lazy"></iframe>
+    </section>
+
+    <section class="page" id="food">
+        <h2>Food shop</h2>
+        <div class="grid" id="foodList"></div>
+        <div class="card body cart">
+            <h3>Your cart</h3>
+            <div id="cart"></div><button onclick="order()">Place order</button></div>
+    </section>
+
+    <section class="page" id="plan">
+        <h2>Plan your trip</h2>
+        <div class="two">
+            <div class="box">
+                <label>Destination<select id="dest"></select></label>
+                <label>Adults (12 years and above)<select id="adults"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label><label>Children (under 12)<select id="kids"><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select></label>
+                <label>Travel date<input type="date" id="date"></label>
+                <label>Trip length<select id="days"><option value="5">5 days</option><option value="3">3 days</option><option value="4">4 days</option><option value="6">6 days</option><option value="7">7 days</option><option value="10">10 days</option></select></label><label>Hotel<select id="hotel"><option value="1">Standard</option><option value="1.25">Deluxe</option><option value="1.6">Luxury</option></select></label><label>Travel<select id="travel"><option value="own">I will arrange</option><option value="train">Train or bus</option><option value="flight">Flight</option></select></label><label>Meals<select id="meals"><option value="0">Breakfast only</option><option value="700">All meals</option></select></label>
+                <label>Full name<input id="cname" autocomplete="name"></label>
+                <label>Mobile number<input id="phone" inputmode="tel" autocomplete="tel"></label>
+                <label>Special request<input id="note" placeholder="Wheelchair, veg food, etc."></label>
+                <p id="err" role="alert"></p><button onclick="confirmTrip()">Confirm booking</button></div>
+            <div class="box" id="summary"></div>
+        </div>
+    </section>
+
+    <section class="page" id="help">
+        <h2>Customer help</h2>
+        <div class="grid">
+            <div class="card body">
+                <h3>Documents</h3>
+                <p>Photo ID for every traveller. Abroad: passport (usually valid 6 months or more) and visa as required.</p>
+            </div>
+            <div class="card body">
+                <h3>Packing list</h3>
+                <p>ID, tickets, medicines, charger, comfortable shoes, sunscreen, warm layers for hills.</p>
+            </div>
+            <div class="card body">
+                <h3>Payment</h3>
+                <p>UPI, card or cash at office. This demo takes no payment.</p>
+            </div>
+            <div class="card body">
+                <h3>Cancellation (sample policy)</h3>
+                <p>Full refund 15 days before travel, half refund 7 days before, none after that.</p>
+            </div>
+            <div class="card body">
+                <h3>Emergency in India</h3>
+                <p>Dial 112. Tourist helpline: 1363.</p>
+            </div>
+            <div class="card body">
+                <h3>Contact us</h3>
+                <p>support@safar.example<br>Open 9 am to 7 pm</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="page" id="trips">
+        <h2>My bookings</h2>
+        <div id="bookings"></div>
+    </section>
+
+    <section class="page" id="login">
+        <div class="box">
+            <h2 id="hello">Login</h2>
+            <form id="authForm" onsubmit="event.preventDefault(); mode==='register'?signup():login()" novalidate>
+                <div class="tabs">
+                    <button type="button" id="tabLogin" class="on" aria-pressed="true" onclick="setMode('login')">Login</button>
+                    <button type="button" id="tabRegister" aria-pressed="false" onclick="setMode('register')">Create account</button>
+                </div>
+                <input id="uname" placeholder="Full name" aria-label="Full name" autocomplete="name" hidden>
+                <input id="email" type="email" placeholder="Email" aria-label="Email" autocomplete="email">
+                <input id="pass" type="password" placeholder="Password (6 or more characters)" aria-label="Password" autocomplete="current-password">
+                <input id="pass2" type="password" placeholder="Confirm password" aria-label="Confirm password" autocomplete="new-password" hidden>
+                <button id="submitBtn">Login</button>
+                <p class="switch"><span id="switchText">New user?</span> <button type="button" id="switchBtn" onclick="setMode(mode==='login'?'register':'login')">Create account / Register</button></p>
+            </form>
+            <button id="logoutBtn" onclick="logout()" hidden>Logout</button>
+            <p id="msg" role="status"></p>
+        </div>
+    </section>
+
+    <footer>Safar Travel and Tourism Management System</footer>
+    <div id="toast" role="status"></div>
+
+    <script src="js/app.js"></script>
+    <script src="js/plan.js"></script>
+</body>
+
+</html>

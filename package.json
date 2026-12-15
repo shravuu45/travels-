@@ -1,0 +1,6 @@
+{
+  "name": "safar-travel-management",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "dependencies": { "express": "^5.1.0", "mysql2": "^3.11.0" }
+}

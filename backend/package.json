@@ -1,0 +1,6 @@
+{
+    "name": "safar-backend",
+    "private": true,
+    "scripts": { "start": "node server.js" },
+    "dependencies": { "express": "^5.1.0", "mysql2": "^3.11.0" }
+}
