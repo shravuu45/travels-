@@ -1,312 +1,257 @@
-// Vercel serverless entry point
 const express = require("express");
 const mysql = require("mysql2/promise");
 const crypto = require("crypto");
 
-const {
-    DB_HOST = "localhost",
-        DB_PORT = "3306",
-        DB_USER = "root",
-        DB_PASSWORD = "",
-        DB_NAME = "travel_tourism_management",
-        DB_SSL = "true",
-        SESSION_SECRET
-} = process.env;
-
-// MySQL connection pool
-const db = mysql.createPool({
-    host: DB_HOST,
-    port: Number(DB_PORT),
-    user: DB_USER,
-    password: DB_PASSWORD,
-    database: DB_NAME,
-    ssl: DB_SSL === "false" ?
-        undefined :
-        { minVersion: "TLSv1.2", rejectUnauthorized: true },
-    dateStrings: true,
-    connectionLimit: 5,
-    waitForConnections: true,
-    enableKeepAlive: true
-});
-
 const app = express();
+
 app.use(express.json());
 
-// Stateless authentication
-const secret = SESSION_SECRET || "dev-only-secret-change-me";
-
-const sign = payload =>
-    crypto.createHmac("sha256", secret)
-    .update(payload)
-    .digest("hex");
-
-const makeToken = id => {
-    const payload = id + "." + (Date.now() + 7 * 864e5);
-    return payload + "." + sign(payload);
-};
-
-const readToken = token => {
-    const [id, exp, signature] = (token || "").split(".");
-
-    if (!id ||
-        !exp ||
-        !/^[a-f0-9]{64}$/i.test(signature || "")
-    ) {
-        return null;
-    }
-
-    const expected = sign(id + "." + exp);
-
-    const validSignature = crypto.timingSafeEqual(
-        Buffer.from(signature, "hex"),
-        Buffer.from(expected, "hex")
-    );
-
-    return validSignature && Date.now() < Number(exp) ?
-        Number(id) :
-        null;
-};
-
-const hash = (password, salt) =>
-    crypto.scryptSync(password, salt, 32).toString("hex");
-
-const fail = (res, message, code = 400) =>
-    res.status(code).json({ error: message });
-
-const start = (res, id, name) =>
-    res.json({ token: makeToken(id), name });
-
-const valid = (email, password) =>
-    /^\S+@\S+\.\S+$/.test(email || "") &&
-    typeof password === "string" &&
-    password.length >= 6;
-
-// Create login table once per warm instance
+let db;
 let ready;
 
-const ensureSchema = (req, res, next) => {
-    ready || = db.query(`
-        CREATE TABLE IF NOT EXISTS User_Logins (
-            customer_id INT PRIMARY KEY,
-            salt CHAR(32) NOT NULL,
-            password_hash CHAR(64) NOT NULL,
-            FOREIGN KEY (customer_id)
-                REFERENCES Customers(customer_id)
-        )
-    `).catch(error => {
-        ready = null;
-        throw error;
-    });
-
-    ready.then(() => next(), next);
-};
-
-// Health check
-app.get("/api/health", (req, res) => {
-    res.json({ ok: true });
-});
-
-// Register
-app.post("/api/register", ensureSchema, async(req, res) => {
-    const { name, email, password } = req.body || {};
-
-    if (!name || !name.trim() || !valid(email, password)) {
-        return fail(
-            res,
-            "Enter name, valid email and 6+ character password."
-        );
+async function getDB() {
+    if (!db) {
+        db = mysql.createPool({
+            host: process.env.DB_HOST || "localhost",
+            port: Number(process.env.DB_PORT || 3306),
+            user: process.env.DB_USER || "root",
+            password: process.env.DB_PASSWORD || "",
+            database: process.env.DB_NAME || "travel_tourism_management",
+            ssl: process.env.DB_SSL === "true" ? { rejectUnauthorized: true } : undefined,
+            waitForConnections: true,
+            connectionLimit: 5
+        });
     }
 
-    const [first, ...rest] = name.trim().split(/\s+/);
-    const salt = crypto.randomBytes(16).toString("hex");
+    return db;
+}
 
-    const con = await db.getConnection();
+async function ensureSchema() {
+    if (!ready) {
+        ready = (async() => {
+            const connection = await getDB();
 
+            await connection.query(`
+                CREATE TABLE IF NOT EXISTS users (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    name VARCHAR(100) NOT NULL,
+                    email VARCHAR(150) NOT NULL UNIQUE,
+                    password VARCHAR(255) NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            `);
+        })().catch(error => {
+            ready = null;
+            throw error;
+        });
+    }
+
+    return ready;
+}
+
+function createToken(user) {
+    const secret = process.env.SESSION_SECRET || "development-secret-change-this";
+    const payload = Buffer.from(JSON.stringify({
+        id: user.id,
+        email: user.email,
+        exp: Date.now() + 7 * 24 * 60 * 60 * 1000
+    })).toString("base64url");
+
+    const signature = crypto
+        .createHmac("sha256", secret)
+        .update(payload)
+        .digest("base64url");
+
+    return `${payload}.${signature}`;
+}
+
+function verifyToken(token) {
     try {
-        await con.beginTransaction();
+        const secret = process.env.SESSION_SECRET || "development-secret-change-this";
+        const [payload, signature] = token.split(".");
 
-        const [result] = await con.execute(
-            `INSERT INTO Customers
-            (first_name, last_name, email, registration_date)
-            VALUES (?, ?, ?, CURDATE())`, [first, rest.join(" "), email]
-        );
+        if (!payload || !signature) return null;
 
-        await con.execute(
-            "INSERT INTO User_Logins VALUES (?, ?, ?)", [result.insertId, salt, hash(password, salt)]
-        );
+        const expected = crypto
+            .createHmac("sha256", secret)
+            .update(payload)
+            .digest("base64url");
 
-        await con.commit();
+        const a = Buffer.from(signature);
+        const b = Buffer.from(expected);
 
-        start(res, result.insertId, first);
-
-    } catch (error) {
-        await con.rollback();
-
-        if (error.code === "ER_DUP_ENTRY") {
-            return fail(res, "This email is already registered.");
+        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+            return null;
         }
 
-        throw error;
-
-    } finally {
-        con.release();
-    }
-});
-
-// Login
-app.post("/api/login", ensureSchema, async(req, res) => {
-    const { email, password } = req.body || {};
-
-    if (!valid(email, password)) {
-        return fail(res, "Enter a valid email and password.");
-    }
-
-    const [
-        [user]
-    ] = await db.execute(
-        `SELECT
-            c.customer_id AS id,
-            c.first_name AS name,
-            l.salt,
-            l.password_hash AS h
-         FROM Customers c
-         JOIN User_Logins l USING (customer_id)
-         WHERE c.email = ?`, [email]
-    );
-
-    if (!user || hash(password, user.salt) !== user.h) {
-        return fail(
-            res,
-            "Wrong email or password. New user? Register first.",
-            401
-        );
-    }
-
-    start(res, user.id, user.name);
-});
-
-// Logout
-app.post("/api/logout", (req, res) => {
-    res.json({});
-});
-
-// Authentication middleware
-app.use("/api", (req, res, next) => {
-    req.userId = readToken(req.get("x-token"));
-
-    if (req.userId) {
-        return next();
-    }
-
-    return fail(res, "Please login again.", 401);
-});
-
-// Get bookings
-app.get("/api/bookings", async(req, res) => {
-    const [rows] = await db.execute(
-        `SELECT
-            b.booking_id AS id,
-            p.package_name AS place,
-            b.travel_date AS date,
-            b.number_of_travelers AS people,
-            b.total_amount AS total
-         FROM Bookings b
-         JOIN Packages p USING (package_id)
-         WHERE b.customer_id = ?
-         AND b.booking_status <> 'Cancelled'
-         ORDER BY b.booking_id DESC`, [req.userId]
-    );
-
-    res.json(rows);
-});
-
-// Create booking
-app.post("/api/bookings", async(req, res) => {
-    const {
-        place,
-        date,
-        days,
-        people,
-        total,
-        name,
-        phone,
-        note
-    } = req.body || {};
-
-    if (!place || !date || !(people > 0) || !(total > 0)) {
-        return fail(res, "Booking details are incomplete.");
-    }
-
-    const title = place + " Trip";
-
-    let [
-        [pack]
-    ] = await db.execute(
-        "SELECT package_id FROM Packages WHERE package_name = ?", [title]
-    );
-
-    if (!pack) {
-        const [result] = await db.execute(
-            `INSERT INTO Packages
-            (package_name, package_type, duration_days, price)
-            VALUES (?, 'Custom', ?, ?)`, [title, days || null, total / people]
+        const user = JSON.parse(
+            Buffer.from(payload, "base64url").toString()
         );
 
-        pack = { package_id: result.insertId };
+        if (user.exp < Date.now()) return null;
+
+        return user;
+    } catch {
+        return null;
+    }
+}
+
+function auth(req, res, next) {
+    const header = req.headers.authorization || "";
+    const token = header.startsWith("Bearer ") ?
+        header.slice(7) :
+        "";
+
+    const user = verifyToken(token);
+
+    if (!user) {
+        return res.status(401).json({
+            success: false,
+            message: "Please login again."
+        });
     }
 
-    const [
-        [agent]
-    ] = await db.query(
-        "SELECT agent_id FROM Agents WHERE agent_status = 'Active' LIMIT 1"
-    );
+    req.user = user;
+    next();
+}
 
-    if (!agent) {
-        return fail(res, "No active agent available. Please try later.", 503);
+function valid(email, password) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) &&
+        typeof password === "string" &&
+        password.length >= 6;
+}
+
+app.get("/api/health", (req, res) => {
+    res.json({
+        success: true,
+        message: "Safar Travel API is running"
+    });
+});
+
+app.post("/api/register", async(req, res) => {
+    try {
+        await ensureSchema();
+
+        const { name, email, password } = req.body;
+
+        if (typeof name !== "string" || !name.trim() || !valid(email, password)) {
+            return res.status(400).json({
+                success: false,
+                message: "Enter a valid name, email and password (minimum 6 characters)."
+            });
+        }
+
+        const connection = await getDB();
+
+        const hashedPassword = crypto
+            .createHash("sha256")
+            .update(password)
+            .digest("hex");
+
+        await connection.query(
+            "INSERT INTO users (name, email, password) VALUES (?, ?, ?)", [name.trim(), email.toLowerCase(), hashedPassword]
+        );
+
+        res.status(201).json({
+            success: true,
+            message: "Registration successful."
+        });
+    } catch (error) {
+        if (error.code === "ER_DUP_ENTRY") {
+            return res.status(409).json({
+                success: false,
+                message: "Email already registered."
+            });
+        }
+
+        console.error("Register error:", error);
+        res.status(500).json({
+            success: false,
+            message: "Registration failed."
+        });
     }
-
-    await db.execute(
-        "UPDATE Customers SET phone = ? WHERE customer_id = ?", [phone, req.userId]
-    );
-
-    await db.execute(
-        `INSERT INTO Bookings
-        (customer_id, agent_id, package_id, booking_date,
-         travel_date, number_of_travelers, total_amount, special_request)
-        VALUES (?, ?, ?, CURDATE(), ?, ?, ?, ?)`, [
-            req.userId,
-            agent.agent_id,
-            pack.package_id,
-            date,
-            people,
-            total,
-            `${note || ""} | Name: ${name}, Mobile: ${phone}`
-        ]
-    );
-
-    res.json({});
 });
 
-// Cancel booking
-app.delete("/api/bookings/:id", async(req, res) => {
-    await db.execute(
-        `UPDATE Bookings
-         SET booking_status = 'Cancelled'
-         WHERE booking_id = ? AND customer_id = ?`, [req.params.id, req.userId]
-    );
+app.post("/api/login", async(req, res) => {
+    try {
+        await ensureSchema();
 
-    res.json({});
+        const { email, password } = req.body;
+
+        if (!valid(email, password)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid email or password."
+            });
+        }
+
+        const connection = await getDB();
+
+        const [rows] = await connection.query(
+            "SELECT id, name, email, password FROM users WHERE email = ?", [email.toLowerCase()]
+        );
+
+        const hashedPassword = crypto
+            .createHash("sha256")
+            .update(password)
+            .digest("hex");
+
+        if (!rows.length || rows[0].password !== hashedPassword) {
+            return res.status(401).json({
+                success: false,
+                message: "Incorrect email or password."
+            });
+        }
+
+        const user = rows[0];
+
+        res.json({
+            success: true,
+            message: "Login successful.",
+            token: createToken(user),
+            user: {
+                id: user.id,
+                name: user.name,
+                email: user.email
+            }
+        });
+    } catch (error) {
+        console.error("Login error:", error);
+        res.status(500).json({
+            success: false,
+            message: "Login failed."
+        });
+    }
 });
 
-// Error handler
+app.get("/api/data", auth, async(req, res) => {
+    try {
+        const connection = await getDB();
+
+        const [packages] = await connection.query(
+            "SELECT * FROM Packages"
+        );
+
+        res.json({
+            success: true,
+            user: req.user,
+            packages
+        });
+    } catch (error) {
+        console.error("Data error:", error);
+        res.status(500).json({
+            success: false,
+            message: "Could not load travel data."
+        });
+    }
+});
+
 app.use((error, req, res, next) => {
-    console.error(error);
-
-    fail(
-        res,
-        "Database error. Check Vercel function logs and DB environment variables.",
-        500
-    );
+    console.error("API error:", error);
+    res.status(500).json({
+        success: false,
+        message: "Internal server error."
+    });
 });
 
 module.exports = app;

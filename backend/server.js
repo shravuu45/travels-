@@ -30,7 +30,7 @@ const valid = (e, p) => /^\S+@\S+\.\S+$/.test(e || "") && typeof p === "string" 
 
 app.post("/api/register", async(req, res) => {
     const { name, email, password } = req.body;
-    if (!name ? .trim() || !valid(email, password)) return fail(res, "Enter name, valid email and 6+ character password.");
+    if (typeof name !== "string" || !name.trim() || !valid(email, password)) return fail(res, "Enter name, valid email and 6+ character password.");
     const [first, ...rest] = name.trim().split(/\s+/), salt = crypto.randomBytes(16).toString("hex");
     const con = await db.getConnection();
     try {
